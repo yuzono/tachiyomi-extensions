@@ -13,7 +13,6 @@ import eu.kanade.tachiyomi.source.model.SManga
 import keiyoushi.annotation.Source
 import okhttp3.Headers
 import okhttp3.Response
-import kotlin.time.Duration.Companion.minutes
 
 @Source
 abstract class Hiperdex : Hiper() {
