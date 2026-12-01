@@ -1,16 +1,8 @@
 package eu.kanade.tachiyomi.extension.all.hentai3
 
-import android.webkit.CookieManager
 import androidx.preference.ListPreference
 import androidx.preference.PreferenceScreen
 import androidx.preference.SwitchPreferenceCompat
-import eu.kanade.tachiyomi.extension.all.hentai3.Hentai3Utils.getArtists
-import eu.kanade.tachiyomi.extension.all.hentai3.Hentai3Utils.getCodes
-import eu.kanade.tachiyomi.extension.all.hentai3.Hentai3Utils.getDescriptions
-import eu.kanade.tachiyomi.extension.all.hentai3.Hentai3Utils.getGroups
-import eu.kanade.tachiyomi.extension.all.hentai3.Hentai3Utils.getNumPages
-import eu.kanade.tachiyomi.extension.all.hentai3.Hentai3Utils.getTags
-import eu.kanade.tachiyomi.extension.all.hentai3.Hentai3Utils.getTime
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.model.FilterList
 import eu.kanade.tachiyomi.source.model.MangasPage
@@ -23,15 +15,13 @@ import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
 import keiyoushi.source.SMangaUpdate
+import keiyoushi.utils.MarkdownDescription
 import keiyoushi.utils.asJsoup
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.getPreferencesLazy
 import kotlinx.serialization.json.JsonElement
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.Interceptor
-import okhttp3.OkHttpClient
-import okhttp3.Response
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import java.io.IOException
@@ -85,56 +75,27 @@ abstract class Hentai3 :
             "pt" -> "por"
             "id" -> "ind"
             "jv" -> "jav"
+            "tl" -> "tgl" // Guessed, the site has no flag for this language yet
             "vi" -> "vie"
             "th" -> "tha"
+            "my" -> "mya" // Guessed, the site has no flag for this language yet
             "tr" -> "tur"
             "ru" -> "rus"
             "uk" -> "ukr"
+            "pl" -> "pol" // Guessed, the site has no flag for this language yet
             "de" -> "deu"
             "it" -> "ita"
             "fr" -> "fra"
             "nl" -> "nld"
             "cs" -> "ces"
             "hu" -> "hun"
+            "bg" -> "bul" // Guessed, the site has no flag for this language yet
             "is" -> "isl"
             "la" -> "lat"
             "ar" -> "ara"
             "ceb" -> "ceb"
             else -> ""
         }
-
-    private val webViewCookieManager: CookieManager by lazy { CookieManager.getInstance() }
-
-    val cookies
-        get() = webViewCookieManager.getCookie(baseUrl)
-            ?.split("; ")
-            ?.filter {
-                val name = it.substringBefore("=")
-                name.length >= 40 ||
-                    name in listOf(
-                        "XSRF-TOKEN",
-                        "hornysess2",
-                        "show_modal_warn_adult",
-                    )
-            }
-            ?: emptyList()
-
-    override fun OkHttpClient.Builder.configureClient(): OkHttpClient.Builder = apply {
-        addNetworkInterceptor(::authorizationInterceptor)
-    }
-
-    fun authorizationInterceptor(chain: Interceptor.Chain): Response {
-        val request = chain.request().newBuilder()
-            .removeHeader("Cookie")
-            .addHeader("Cookie", cookies.joinToString("; "))
-            .build()
-        val response = chain.proceed(request)
-        if (response.code == 302 && response.header("Location")?.contains("/login") == true) {
-            response.close()
-            throw IOException("Log in via WebView to view favorites")
-        }
-        return response
-    }
 
     private val prefs by getPreferencesLazy()
 
@@ -160,7 +121,7 @@ abstract class Hentai3 :
     }
 
     private fun parseMangasPage(document: Document): MangasPage {
-        val mangas = document.select(popularMangaSelector).map(::popularMangaFromElement)
+        val mangas = document.select(popularMangaSelector).mapNotNull(::popularMangaFromElement)
         val hasNextPage = document.selectFirst(popularMangaNextPageSelector) != null
 
         return MangasPage(mangas, hasNextPage)
@@ -169,15 +130,18 @@ abstract class Hentai3 :
     private val popularMangaSelector = "a[href*=/d/]"
     private val popularMangaNextPageSelector = "a[rel=next]"
 
-    private fun popularMangaFromElement(element: Element): SManga = SManga.create().apply {
-        title = element.selectFirst("div.title")!!.ownText().shortenTitle()
-        setUrlWithoutDomain(element.absUrl("href"))
-        thumbnail_url = element.selectFirst(".cover img")?.getImage()
+    private fun popularMangaFromElement(element: Element): SManga? {
+        val title = element.selectFirst(".title")?.ownText() ?: return null
+        return SManga.create().apply {
+            this.title = title.shortenTitle()
+            setUrlWithoutDomain(element.absUrl("href"))
+            thumbnail_url = element.selectFirst(".cover img")?.getImage()
+        }
     }
 
     // Search
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage = when {
-        query.startsWith(PREFIX_ID_SEARCH) -> MangasPage(listOf(searchMangaById(query.removePrefix(PREFIX_ID_SEARCH))), false)
+        query.startsWith(PREFIX_ID_SEARCH) -> MangasPage(listOf(searchMangaById(query.removePrefix(PREFIX_ID_SEARCH).trim())), false)
         else -> {
             val url = searchMangaRequestUrl(page, query, filters)
             val response = client.get(url, Fetch.DOCUMENT)
@@ -200,20 +164,19 @@ abstract class Hentai3 :
     }
 
     private fun searchMangaRequestUrl(page: Int, query: String, filters: FilterList): HttpUrl {
-        val filterList = if (filters.isEmpty()) getFilterList() else filters
         val queries = (
             listOfNotNull(
                 query.replace("♀", "female").replace("♂", "male"),
                 if (searchLang.isNotEmpty()) "language:$searchLang" else null,
             ) +
-                combineQuery(filterList)
+                combineQuery(filters)
             )
             .joinToString(" ") { it.trim() }
             .trim()
 
-        val favoriteFilter = filterList.firstInstanceOrNull<FavoriteFilter>()
+        val favoriteFilter = filters.firstInstanceOrNull<FavoriteFilter>()
         val offsetPage =
-            filterList.firstInstanceOrNull<OffsetPageFilter>()?.state?.toIntOrNull()?.plus(page) ?: page
+            filters.firstInstanceOrNull<OffsetPageFilter>()?.state?.toIntOrNull()?.coerceAtLeast(0)?.plus(page) ?: page
 
         val searchURL = if (favoriteFilter?.state == true) {
             "$baseUrl/user/panel/favorites"
@@ -224,7 +187,7 @@ abstract class Hentai3 :
         return searchURL.toHttpUrl().newBuilder().apply {
             addQueryParameter("q", queries.ifEmpty { "pages:>0" })
             addQueryParameter("page", offsetPage.toString())
-            filterList.firstInstanceOrNull<SelectFilter>()?.let { f ->
+            filters.firstInstanceOrNull<SelectFilter>()?.let { f ->
                 addQueryParameter("sort", f.getValue())
             }
         }.build()
@@ -251,26 +214,33 @@ abstract class Hentai3 :
             .map { tag ->
                 buildString {
                     if (tag.exclude) append("-")
-                    append(tag.type, ":'")
-                    append(tag.text)
-                    if (tag.specific.isNotBlank()) {
-                        append(" (${tag.specific})")
+                    append(tag.type, ":")
+                    // The site matches quoted page counts and upload ages as plain text
+                    if (tag.type == "pages" || tag.type == "added") {
+                        append(tag.text)
+                    } else {
+                        append("'", tag.text)
+                        if (tag.specific.isNotBlank()) {
+                            append(" (${tag.specific})")
+                        }
+                        append("'")
                     }
-                    append("'")
                 }
             }
     }
 
     data class AdvSearchEntry(val type: String, val text: String, val exclude: Boolean, val specific: String)
 
-    override fun getFilterList(data: JsonElement?): FilterList = getFilters()
+    override fun getFilterList(data: JsonElement?): FilterList = getFilters(showLanguage = searchLang.isEmpty())
 
     // Details + Chapters
     override suspend fun getMangaByUrl(url: HttpUrl): SManga? {
         if (url.host != baseUrl.toHttpUrl().host) return null
         if (url.pathSegments.getOrNull(0) != "d") return null
 
-        return url.pathSegments.getOrNull(1)?.let { searchMangaById(it) }
+        return url.pathSegments.getOrNull(1)
+            ?.takeIf { it.toIntOrNull() != null }
+            ?.let { searchMangaById(it) }
     }
 
     private fun parseMangaDetails(document: Document): SManga {
@@ -288,12 +258,16 @@ abstract class Hentai3 :
             author = authors ?: artists
             artist = artists ?: authors
 
-            val code = getCodes(document)
-            // Some people want these additional details in description
-            description = (if (title == fullTitle) "" else "Full title: $fullTitle\n\n")
-                .plus(code ?: "")
-                .plus(getNumPages(document)?.let { "Pages: $it\n" } ?: "")
-                .plus(getDescriptions(document))
+            description = MarkdownDescription.Builder().apply {
+                field("Pages", getNumPages(document))
+                field("Categories", document.tagNames("category"))
+                field("Groups", document.tagNames("groups"))
+                field("Series", document.tagNames("series"))
+                field("Characters", document.tagNames("characters"))
+                field("Languages", document.tagNames("language"))
+                links(getCodes(document, baseUrl), label = "Code")
+                altTitles(listOfNotNull(fullTitle.takeIf { it != title }), label = "Full Title")
+            }.build()
             genre = getTags(document)
 
             thumbnail_url = document.selectFirst("#main-info img")?.getImage()
@@ -335,7 +309,7 @@ abstract class Hentai3 :
     }
 
     override suspend fun fetchRelatedMangaList(manga: SManga): List<SManga> = client.get(getMangaUrl(manga), Fetch.DOCUMENT).asJsoup()
-        .select(relatedMangaListSelector()).map(::popularMangaFromElement)
+        .select(relatedMangaListSelector()).mapNotNull(::popularMangaFromElement)
 
     // Pages
     override suspend fun getPageList(chapter: SChapter): List<Page> {
@@ -352,7 +326,7 @@ abstract class Hentai3 :
     private fun String.shortenTitle() = if (displayFullTitle) {
         trim()
     } else {
-        replace(SHORT_TITLE_REGEX, "").trim()
+        replace(SHORT_TITLE_REGEX, "").trim().ifBlank { trim() }
     }
 
     private val displayFullTitle
@@ -378,7 +352,7 @@ abstract class Hentai3 :
     }
 
     companion object {
-        private val SHORT_TITLE_REGEX = Regex("""(\[[^]]*]|[({][^)}]*[)}])""")
+        private val SHORT_TITLE_REGEX = Regex("""(\[(?:[^\[\]]|\[[^\[\]]*])*\]|[({][^)}]*[)}])""")
         private const val PREFIX_ID_SEARCH = "id:"
         private const val DEFAULT_POPULAR_SORT_KEY = "default_popular_sort"
         private const val DEFAULT_POPULAR_SORT_DEFAULT = "popular-7d"
