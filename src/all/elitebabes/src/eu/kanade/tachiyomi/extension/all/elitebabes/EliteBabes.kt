@@ -7,12 +7,12 @@ import eu.kanade.tachiyomi.multisrc.masonry.SortFilter
 import eu.kanade.tachiyomi.multisrc.masonry.Tag
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.UpdateStrategy
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.UpdateStrategy
 import keiyoushi.utils.asJsoup
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.parseAs
@@ -153,8 +153,8 @@ abstract class EliteBabes : Masonry() {
     private fun highlightMangaFromElement(element: Element) = SManga.create().apply {
         setUrlWithoutDomain(element.absUrl("href"))
         title = element.select("img").attr("alt")
-        thumbnail_url = element.select("img").first()?.imgAttr()
-        status = SManga.COMPLETED
-        update_strategy = UpdateStrategy.ONLY_FETCH_ONCE
+        thumbnailUrl = element.select("img").first()?.imgAttr()
+        status = SManga.Status.COMPLETED
+        updateStrategy = UpdateStrategy.ONLY_FETCH_ONCE
     }
 }

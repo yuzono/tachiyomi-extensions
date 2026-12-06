@@ -5,16 +5,16 @@ import androidx.preference.SwitchPreferenceCompat
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.UpdateStrategy
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.source.model.UpdateStrategy
 import keiyoushi.utils.asJsoup
 import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.parseAs
@@ -40,9 +40,9 @@ abstract class Photos18 :
         followRedirects(false)
     }
 
-    override suspend fun getPopularManga(page: Int): MangasPage = parseMangaList(client.get("$baseUrlWithLang?sort=likes&page=$page", Fetch.DOCUMENT))
+    override suspend fun getPopularMangaList(page: Int): MangasPage = parseMangaList(client.get("$baseUrlWithLang?sort=likes&page=$page", Fetch.DOCUMENT))
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = parseMangaList(client.get("$baseUrlWithLang/sort/created?page=$page", Fetch.DOCUMENT))
+    override suspend fun getLatestMangaList(page: Int): MangasPage = parseMangaList(client.get("$baseUrlWithLang/sort/created?page=$page", Fetch.DOCUMENT))
 
     private fun parseMangaList(response: Response): MangasPage {
         val document = response.asJsoup()
@@ -54,11 +54,11 @@ abstract class Photos18 :
                 // stripLang() so both lang (traditional or simplified) will have same entries catalog
                 setUrlWithoutDomain(link.attr("href").stripLang())
                 title = link.text()
-                thumbnail_url = baseUrl + card.select("img").attr("src")
+                thumbnailUrl = baseUrl + card.select("img").attr("src")
                 genre = translate(category)
                 description = category
-                status = SManga.COMPLETED
-                update_strategy = UpdateStrategy.ONLY_FETCH_ONCE
+                status = SManga.Status.COMPLETED
+                updateStrategy = UpdateStrategy.ONLY_FETCH_ONCE
                 // initialized = true
             }
         }
@@ -86,7 +86,7 @@ abstract class Photos18 :
         return parseMangaList(client.get(url.build(), Fetch.DOCUMENT))
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -95,7 +95,7 @@ abstract class Photos18 :
         val chapter = SChapter.create().apply {
             setUrlWithoutDomain(manga.url)
             name = "Gallery"
-            chapter_number = 0f
+            chapterNumber = 0f
         }
         return SMangaUpdate(
             manga = if (fetchDetails) parseMangaDetails(client.get(getMangaUrl(manga), Fetch.DOCUMENT).asJsoup()) else manga,
@@ -122,10 +122,10 @@ abstract class Photos18 :
         // Update entry's details in case language is switched
         return SManga.create().apply {
             title = document.select("title").text().trim()
-            thumbnail_url = document.select("div#content div.imgHolder")
+            thumbnailUrl = document.select("div#content div.imgHolder")
                 .select("img").attr("src")
-            status = SManga.COMPLETED
-            update_strategy = UpdateStrategy.ONLY_FETCH_ONCE
+            status = SManga.Status.COMPLETED
+            updateStrategy = UpdateStrategy.ONLY_FETCH_ONCE
             if (category.toString().contains("href=\"(/zh-hans)?/cat/".toRegex())) {
                 genre = translate(category.text())
                 description = category.text()
@@ -142,7 +142,7 @@ abstract class Photos18 :
     }
 
     override val supportsRelatedMangas = true
-    override suspend fun fetchRelatedMangaList(manga: SManga): List<SManga> {
+    override suspend fun getRelatedMangaList(manga: SManga): List<SManga> {
         val response = client.get(getMangaUrl(manga), Fetch.DOCUMENT)
         return parseMangaList(response).mangas
     }

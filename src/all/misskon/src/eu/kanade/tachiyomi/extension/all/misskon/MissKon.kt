@@ -8,17 +8,17 @@ import androidx.preference.SwitchPreferenceCompat
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.UpdateStrategy
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.source.model.UpdateStrategy
 import keiyoushi.utils.asJsoup
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.getPreferencesLazy
@@ -52,17 +52,17 @@ abstract class MissKon :
         val titleEL = element.selectFirst(".post-box-title")!!
         return SManga.create().apply {
             title = titleEL.text()
-            thumbnail_url = element.selectFirst(".post-thumbnail img")?.imgAttr()
+            thumbnailUrl = element.selectFirst(".post-thumbnail img")?.imgAttr()
             setUrlWithoutDomain(titleEL.selectFirst("a")!!.absUrl("href"))
             val meta = element.selectFirst("p.post-meta")
             description = "View: ${meta?.select("span.post-views")?.text() ?: "---"}"
             genre = meta?.parseTags()
-            update_strategy = UpdateStrategy.ONLY_FETCH_ONCE
+            updateStrategy = UpdateStrategy.ONLY_FETCH_ONCE
         }
     }
 
     // region popular
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val topDays = (preferences.topDays?.toInt() ?: 0) + 1
         val topDaysFilter = TopDaysFilter(
             "",
@@ -76,7 +76,7 @@ abstract class MissKon :
     // endregion
 
     // region latest
-    override suspend fun getLatestUpdates(page: Int): MangasPage = parseMangaListPage(client.get("$baseUrl/page/$page", Fetch.DOCUMENT))
+    override suspend fun getLatestMangaList(page: Int): MangasPage = parseMangaListPage(client.get("$baseUrl/page/$page", Fetch.DOCUMENT))
     // endregion
 
     // region Search
@@ -108,7 +108,7 @@ abstract class MissKon :
                 url.addPathSegment(page.toString())
             }
 
-            else -> return getLatestUpdates(page)
+            else -> return getLatestMangaList(page)
         }
         return parseMangaListPage(client.get(url.build(), Fetch.DOCUMENT))
     }
@@ -122,7 +122,7 @@ abstract class MissKon :
     // endregion
 
     // region Details
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -155,8 +155,8 @@ abstract class MissKon :
             "$view\n\n" +
             downloadLinks
         genre = document.parseTags()
-        status = SManga.COMPLETED
-        update_strategy = UpdateStrategy.ONLY_FETCH_ONCE
+        status = SManga.Status.COMPLETED
+        updateStrategy = UpdateStrategy.ONLY_FETCH_ONCE
     }
 
     private fun parseChapterList(document: Document, mangaUrl: String): List<SChapter> {
@@ -174,17 +174,17 @@ abstract class MissKon :
                 SChapter.create().apply {
                     setUrlWithoutDomain("$mangaUrl/$page")
                     name = "Page $page"
-                    chapter_number = page.toFloat()
-                    date_upload = dateUpload
+                    chapterNumber = page.toFloat()
+                    this.dateUpload = dateUpload
                 }
             }
         } else {
             listOf(
                 SChapter.create().apply {
-                    chapter_number = 0F
+                    chapterNumber = 0F
                     setUrlWithoutDomain(mangaUrl)
                     name = "Gallery"
-                    date_upload = dateUpload
+                    this.dateUpload = dateUpload
                 },
             )
         }
@@ -193,13 +193,13 @@ abstract class MissKon :
     /* Related titles */
     override val supportsRelatedMangas get() = true
 
-    override suspend fun fetchRelatedMangaList(manga: SManga): List<SManga> {
+    override suspend fun getRelatedMangaList(manga: SManga): List<SManga> {
         val document = client.get(getMangaUrl(manga), Fetch.DOCUMENT).asJsoup()
         return document.select(".content > .yarpp-related a.yarpp-thumbnail").map { element ->
             SManga.create().apply {
                 setUrlWithoutDomain(element.attr("abs:href"))
                 title = element.attr("title")
-                thumbnail_url = element.selectFirst("img")?.imgAttr()
+                thumbnailUrl = element.selectFirst("img")?.imgAttr()
             }
         }
     }

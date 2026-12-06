@@ -2,15 +2,15 @@ package eu.kanade.tachiyomi.multisrc.masonry
 
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.UpdateStrategy
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
-import keiyoushi.source.SMangaUpdate
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.source.model.UpdateStrategy
 import keiyoushi.utils.asJsoup
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.parseAs
@@ -50,7 +50,7 @@ abstract class Masonry : KeiSource() {
             ?: link
         setUrlWithoutDomain(galleryLink.absUrl("href"))
         title = link.attr("title").ifBlank { element.selectFirst(".img-overlay > p")!!.text() }
-        thumbnail_url = element.selectFirst("a img")?.imgAttr()
+        thumbnailUrl = element.selectFirst("a img")?.imgAttr()
     }
 
     protected open fun modelMangaFromElement(element: Element): SManga = SManga.create().apply {
@@ -62,15 +62,15 @@ abstract class Masonry : KeiSource() {
             setUrlWithoutDomain(absUrl("href"))
         }
         element.selectFirst("a > img")?.run {
-            thumbnail_url = imgAttr()
+            thumbnailUrl = imgAttr()
         }
-        status = SManga.ONGOING
-        update_strategy = UpdateStrategy.ALWAYS_UPDATE
+        status = SManga.Status.ONGOING
+        updateStrategy = UpdateStrategy.ALWAYS_UPDATE
     }
 
     protected open fun collectionMangaFromElement(element: Element): SManga = popularMangaFromElement(element).apply {
-        status = SManga.ONGOING
-        update_strategy = UpdateStrategy.ALWAYS_UPDATE
+        status = SManga.Status.ONGOING
+        updateStrategy = UpdateStrategy.ALWAYS_UPDATE
     }
 
     // Pins no longer have their own page (/pin/<id>/ is 404), so list the gallery each pin comes from
@@ -80,11 +80,11 @@ abstract class Masonry : KeiSource() {
             setUrlWithoutDomain(sourceGallery.absUrl("href"))
             element.selectFirst("figure > a > img")!!.run {
                 title = attr("alt")
-                thumbnail_url = imgAttr()
+                thumbnailUrl = imgAttr()
             }
             artist = element.select(".list-icon a:has(.icon-woman)").eachText().joinToString()
-            status = SManga.COMPLETED
-            update_strategy = UpdateStrategy.ONLY_FETCH_ONCE
+            status = SManga.Status.COMPLETED
+            updateStrategy = UpdateStrategy.ONLY_FETCH_ONCE
         }
     }
 
@@ -136,10 +136,10 @@ abstract class Masonry : KeiSource() {
         else -> ::popularMangaFromElement
     }
 
-    override suspend fun getPopularManga(page: Int): MangasPage = getGridPage(channelGridApiUrl("updates", "popular"), page)
+    override suspend fun getPopularMangaList(page: Int): MangasPage = getGridPage(channelGridApiUrl("updates", "popular"), page)
 
     // Not /archive/: Cloudflare serves it days stale on most sites, and only placeholders on some
-    override suspend fun getLatestUpdates(page: Int): MangasPage = getGridPage(channelGridApiUrl("updates", "newest"), page)
+    override suspend fun getLatestMangaList(page: Int): MangasPage = getGridPage(channelGridApiUrl("updates", "newest"), page)
 
     /**
      * The /gridapi/ content browsed for popular/trending/newest:
@@ -372,20 +372,20 @@ abstract class Masonry : KeiSource() {
         if (!(isGallery || isModel || isCollection)) return null
 
         val manga = SManga.create().apply { this.url = "/${segments.take(2).joinToString("/")}/" }
-        if (isModel || isCollection) return fetchMangaUpdate(manga, emptyList(), fetchDetails = true, fetchChapters = false).manga()
+        if (isModel || isCollection) return getMangaUpdate(manga, emptyList(), fetchDetails = true, fetchChapters = false).manga()
 
         // Listings such as /updates/, /models/ or a channel share the gallery link shape, only a gallery has photos or a video
         val document = client.get(getMangaUrl(manga), Fetch.DOCUMENT).asJsoup()
         return document.takeIf { it.selectFirst(pageListSelector()) != null }?.let { doc ->
             parseMangaDetails(doc, manga).apply {
                 // Not in parseMangaDetails: the page lacks the cover listings show, so every refresh would swap it for the first photo
-                thumbnail_url = doc.selectFirst(".list-gallery a[href^=https://cdn.] img")?.imgAttr()
+                thumbnailUrl = doc.selectFirst(".list-gallery a[href^=https://cdn.] img")?.imgAttr()
                     ?: doc.selectFirst(videoSelector)?.absUrl("poster")
             }
         }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -442,10 +442,10 @@ abstract class Masonry : KeiSource() {
         url = manga.url
         val header = document.selectFirst(".header-model")!!
         title = header.selectFirst("h1")!!.text()
-        thumbnail_url = header.selectFirst("figure img")?.imgAttr()
+        thumbnailUrl = header.selectFirst("figure img")?.imgAttr()
         description = header.select("ul.list-inline li").eachText().joinToString()
         author = document.select("article.module-model a[href*=/author/]").text()
-        status = SManga.ONGOING
+        status = SManga.Status.ONGOING
     }
 
     protected open fun parseMangaDetails(document: Document, manga: SManga): SManga = SManga.create().apply {
@@ -462,8 +462,8 @@ abstract class Masonry : KeiSource() {
                 ).distinct().joinToString()
         }
         description = document.selectFirst("#content > p")?.text()
-        status = SManga.COMPLETED
-        update_strategy = UpdateStrategy.ONLY_FETCH_ONCE
+        status = SManga.Status.COMPLETED
+        updateStrategy = UpdateStrategy.ONLY_FETCH_ONCE
     }
 
     protected open suspend fun fetchModelMangaDetails(manga: SManga): SManga {
@@ -476,7 +476,7 @@ abstract class Masonry : KeiSource() {
                     artist = model
                     title = "$model @$name"
                     // The same portrait as the model's tile in listings
-                    thumbnail_url = elm.selectFirst("figure img")?.imgAttr()
+                    thumbnailUrl = elm.selectFirst("figure img")?.imgAttr()
                 }
                     ?.select("ul.list-inline li")
                     ?.eachText()?.joinToString()
@@ -489,8 +489,8 @@ abstract class Masonry : KeiSource() {
                 listOfNotNull(artist) + document.select("article.module-model + p a[href*=/model-tag/]")
                     .eachText().map { "M: $it" }
                 ).joinToString()
-            status = SManga.ONGOING
-            update_strategy = UpdateStrategy.ALWAYS_UPDATE
+            status = SManga.Status.ONGOING
+            updateStrategy = UpdateStrategy.ALWAYS_UPDATE
         }
     }
 
