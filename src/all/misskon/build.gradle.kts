@@ -9,7 +9,6 @@ keiyoushi {
     versionCode = 6
     kmkVersionCode = 10
     contentWarning = ContentWarning.NSFW
-    libVersion = "1.6"
 
     source {
         lang = "all"
