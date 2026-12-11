@@ -55,7 +55,7 @@ abstract class Photos18 :
                 setUrlWithoutDomain(link.attr("href").stripLang())
                 title = link.text()
                 thumbnailUrl = baseUrl + card.select("img").attr("src")
-                genre = translate(category)
+                genres = cardBody.select("div label.badge").eachText().map(::translate)
                 description = category
                 status = SManga.Status.COMPLETED
                 updateStrategy = UpdateStrategy.ONLY_FETCH_ONCE
@@ -127,7 +127,7 @@ abstract class Photos18 :
             status = SManga.Status.COMPLETED
             updateStrategy = UpdateStrategy.ONLY_FETCH_ONCE
             if (category.toString().contains("href=\"(/zh-hans)?/cat/".toRegex())) {
-                genre = translate(category.text())
+                genres = listOf(translate(category.text()))
                 description = category.text()
             }
         }

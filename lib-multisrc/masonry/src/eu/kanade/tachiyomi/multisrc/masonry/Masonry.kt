@@ -456,10 +456,10 @@ abstract class Masonry : KeiSource() {
         document.selectFirst("p.link-btn")?.run {
             artist = select("a[href*=/model/]").eachText().joinToString()
             author = selectFirst("a")?.text()
-            genre = (
+            genres = (
                 listOfNotNull(author?.takeIf(String::isNotBlank), artist?.takeIf(String::isNotBlank)) +
                     select("a[href*=/tag/]").eachText()
-                ).distinct().joinToString()
+                ).distinct()
         }
         description = document.selectFirst("#content > p")?.text()
         status = SManga.Status.COMPLETED
@@ -485,10 +485,8 @@ abstract class Masonry : KeiSource() {
                     select("p.read-more, div.module-more > p, div.module-more ul li").eachText().joinToString("\n"),
                 ).joinToString("\n")
             }
-            genre = (
-                listOfNotNull(artist) + document.select("article.module-model + p a[href*=/model-tag/]")
-                    .eachText().map { "M: $it" }
-                ).joinToString()
+            genres = listOfNotNull(artist) + document.select("article.module-model + p a[href*=/model-tag/]")
+                .eachText().map { "M: $it" }
             status = SManga.Status.ONGOING
             updateStrategy = UpdateStrategy.ALWAYS_UPDATE
         }

@@ -56,7 +56,7 @@ abstract class MissKon :
             setUrlWithoutDomain(titleEL.selectFirst("a")!!.absUrl("href"))
             val meta = element.selectFirst("p.post-meta")
             description = "View: ${meta?.select("span.post-views")?.text() ?: "---"}"
-            genre = meta?.parseTags()
+            genres = meta?.parseTags().orEmpty()
             updateStrategy = UpdateStrategy.ONLY_FETCH_ONCE
         }
     }
@@ -154,7 +154,7 @@ abstract class MissKon :
         }\n\n" +
             "$view\n\n" +
             downloadLinks
-        genre = document.parseTags()
+        genres = document.parseTags()
         status = SManga.Status.COMPLETED
         updateStrategy = UpdateStrategy.ONLY_FETCH_ONCE
     }
@@ -304,7 +304,7 @@ abstract class MissKon :
         }?.toSet()
         ?: emptySet()
 
-    private fun Element.parseTags(selector: String = ".post-tag a, .post-cats a"): String = select(selector)
+    private fun Element.parseTags(selector: String = ".post-tag a, .post-cats a"): List<String> = select(selector)
         .also { elements ->
             val newTags = elements.map { tag ->
                 val uri = tag.attr("href")
@@ -315,7 +315,7 @@ abstract class MissKon :
             }
             updateTags(newTags.toSet())
         }
-        .joinToString { it.text() }
+        .eachText()
 
     private fun Element.imgAttr(): String = when {
         hasAttr("data-original") -> absUrl("data-original")
