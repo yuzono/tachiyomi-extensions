@@ -99,7 +99,7 @@ class WorkDto(
         .altTitles(alternativeTitles.orEmpty().split("|"), "Nomes alternativos")
         .build()
 
-    fun genres() = (listOfNotNull(format) + tags).joinToString { it.name }
+    fun genres() = (listOfNotNull(format) + tags).map { it.name }
 
     fun toSManga() = SManga.create().apply {
         url = slug
@@ -108,7 +108,7 @@ class WorkDto(
         author = authorInfo?.name
         artist = artistName
         description = descriptionMarkdown()
-        genre = genres()
+        genres = genres()
         status = parseStatus(statusText)
         // Chapters are listed by this numeric id, so keep it instead of refetching the details.
         memo = buildJsonObject { put("id", id.toString()) }
@@ -196,8 +196,6 @@ fun Response.orThrow(): Response {
 
 // null = unknown: with credentials but no session yet, nothing should be hidden.
 fun unlockedWithoutSession(hasCredentials: Boolean): Set<Int>? = if (hasCredentials) null else emptySet()
-
-fun needsDetails(fetchDetails: Boolean, knownId: Int?) = fetchDetails || knownId == null
 
 // Free chapters never log in: only a chapter that came back empty, with no valid session, and with saved credentials does.
 fun shouldLoginForPages(pagesEmpty: Boolean, hadSession: Boolean, hasCredentials: Boolean) = pagesEmpty && !hadSession && hasCredentials

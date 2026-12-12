@@ -23,8 +23,6 @@ import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.toJsonElement
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.JsonElement
 import okhttp3.CacheControl
 import okhttp3.HttpUrl
@@ -37,9 +35,9 @@ abstract class Atsumaru :
     KeiSource(),
     ConfigurableSource {
 
-    override fun OkHttpClient.Builder.configureClient() = apply {
-        rateLimit(2)
-    }
+    private val baseUrlHost get() = baseUrl.toHttpUrl().host
+
+    override fun OkHttpClient.Builder.configureClient() = rateLimit(2) { it.host == baseUrlHost }
 
     private val prefs by getPreferencesLazy {
         if (!contains(PREF_SEARCH_ADULT)) {
@@ -159,7 +157,7 @@ abstract class Atsumaru :
     private fun List<String>.quoted() = joinToString(",") { "`$it`" }
 
     override suspend fun getMangaByUrl(url: HttpUrl): SManga? {
-        if (url.host != baseUrl.toHttpUrl().host) return null
+        if (url.host != baseUrlHost) return null
         if (url.pathSegments.getOrNull(0) !in listOf("manga", "read")) return null
         val id = url.pathSegments.getOrNull(1)?.takeIf { it.isNotEmpty() } ?: return null
 
@@ -173,55 +171,48 @@ abstract class Atsumaru :
         chapters: List<SChapter>,
         fetchDetails: Boolean,
         fetchChapters: Boolean,
-    ): SMangaUpdate = coroutineScope {
+    ): SMangaUpdate {
         // Details carry the scanlator names the chapter list needs
-        val detailsDeferred = async { fetchMangaPage(manga) }
-        val chaptersDeferred = async {
-            if (fetchChapters) {
+        val details = fetchMangaPage(manga)
+        return SMangaUpdate(
+            manga = { details.toSManga(baseUrl) },
+            chapters = chapters@{
+                if (!fetchChapters) return@chapters chapters
                 val url = "$baseUrl/api/manga/allChapters".toHttpUrl().newBuilder()
                     .addQueryParameter("mangaId", manga.url)
                     .build()
-                client.get(url, Fetch.XHR).parseAs<AllChaptersDto>()
-            } else {
-                null
-            }
-        }
-
-        val details = detailsDeferred.await()
-        val chaptersDto = chaptersDeferred.await()
-
-        val updatedChapters = chaptersDto?.let { dto ->
-            val scanlatorMap = details.scanlators.associate { it.id to it.name }
-            val blacklist = scanlatorBlacklist
-            val filteredChapters = if (blacklist.isEmpty()) {
-                dto.chapters
-            } else {
-                dto.chapters.filter { chapter ->
-                    val name = chapter.scanlationMangaId?.let(scanlatorMap::get)
-                    name == null || name.trim().lowercase() !in blacklist
+                val dto = client.get(url, Fetch.XHR).parseAs<AllChaptersDto>()
+                val scanlators = details.scanlators
+                val scanlatorMap = scanlators.associate { it.id to it.name }
+                val blacklist = scanlatorBlacklist
+                val filteredChapters = if (blacklist.isEmpty()) {
+                    dto.chapters
+                } else {
+                    dto.chapters.filter { chapter ->
+                        val name = chapter.scanlationMangaId?.let(scanlatorMap::get)
+                        name == null || name.trim().lowercase() !in blacklist
+                    }
                 }
-            }
-            val chapterDtos = if (deduplicateChapters) {
-                val scores = details.scanlators.associate { it.id to it.score }
-                filteredChapters.groupBy { it.number }.map { (_, uploads) ->
-                    uploads.maxWith(
-                        compareBy<ChapterDto> { scores[it.scanlationMangaId] ?: Int.MIN_VALUE }
-                            .thenBy { it.dateUploadMillis() },
-                    )
+                val chapterDtos = if (deduplicateChapters) {
+                    val scores = scanlators.associate { it.id to it.score }
+                    filteredChapters.groupBy { it.number }.map { (_, uploads) ->
+                        uploads.maxWith(
+                            compareBy<ChapterDto> { scores[it.scanlationMangaId] ?: Int.MIN_VALUE }
+                                .thenBy { it.dateUploadMillis() },
+                        )
+                    }
+                } else {
+                    filteredChapters
                 }
-            } else {
-                filteredChapters
-            }
-            chapterDtos.map {
-                it.toSChapter(manga.url, it.scanlationMangaId?.let { id -> scanlatorMap[id] })
-            }.sortedWith(
-                compareByDescending<SChapter> { it.chapterNumber }
-                    .thenBy { it.scanlator }
-                    .thenByDescending { it.dateUpload },
-            )
-        } ?: chapters
-
-        SMangaUpdate(details.toSManga(baseUrl), updatedChapters)
+                chapterDtos.map {
+                    it.toSChapter(manga.url, it.scanlationMangaId?.let { id -> scanlatorMap[id] })
+                }.sortedWith(
+                    compareByDescending<SChapter> { it.chapterNumber }
+                        .thenBy { it.scanlators.firstOrNull() }
+                        .thenByDescending { it.dateUpload },
+                )
+            },
+        )
     }
 
     override val supportsRelatedMangas = true

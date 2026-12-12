@@ -20,8 +20,6 @@ import keiyoushi.utils.getLocalStorage
 import keiyoushi.utils.getString
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.toJsonRequestBody
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -147,15 +145,10 @@ abstract class Webcomics : KeiSource() {
         chapters: List<SChapter>,
         fetchDetails: Boolean,
         fetchChapters: Boolean,
-    ): SMangaUpdate {
-        val (manga, chapters) = coroutineScope {
-            val mangaD = async { if (fetchDetails) getMangaDetails(manga) else manga }
-            val chaptersD = async { if (fetchChapters) getChapterList(manga) else chapters }
-            mangaD.await() to chaptersD.await()
-        }
-
-        return SMangaUpdate(manga, chapters)
-    }
+    ): SMangaUpdate = SMangaUpdate(
+        manga = { if (fetchDetails) getMangaDetails(manga) else manga },
+        chapters = { if (fetchChapters) getChapterList(manga) else chapters },
+    )
 
     private suspend fun getMangaDetails(manga: SManga): SManga {
         val body = BookBody(manga.url).toJsonRequestBody()
@@ -167,7 +160,7 @@ abstract class Webcomics : KeiSource() {
             thumbnailUrl = dto.cover
             description = dto.description
             author = dto.author
-            genre = dto.category.joinToString()
+            genres = dto.category
             status = if (dto.status == statuses[1]) SManga.Status.ONGOING else SManga.Status.COMPLETED
             memo = manga.memo
         }

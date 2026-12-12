@@ -142,12 +142,10 @@ abstract class ZinMangaArt : KeiSource() {
         chapters: List<SChapter>,
         fetchDetails: Boolean,
         fetchChapters: Boolean,
-    ): SMangaUpdate = coroutineScope {
-        val details = async { if (fetchDetails) fetchMangaDetails(manga) else manga }
-        val chapterList = async { if (fetchChapters) fetchChapters(manga) else chapters }
-
-        SMangaUpdate(details.await(), chapterList.await())
-    }
+    ): SMangaUpdate = SMangaUpdate(
+        manga = { if (fetchDetails) fetchMangaDetails(manga) else manga },
+        chapters = { if (fetchChapters) fetchChapters(manga) else chapters },
+    )
 
     private suspend fun fetchMangaDetails(manga: SManga): SManga = parseDetails(
         manga,
@@ -174,9 +172,8 @@ abstract class ZinMangaArt : KeiSource() {
                     .toJsonElement(),
             )
         }
-        genre = document.select(".tab-summary .genres-content a")
-            .joinToString { it.text() }
-            .ifEmpty { null }
+        genres = document.select(".tab-summary .genres-content a")
+            .map { it.text() }
 
         status = when (document.selectFirst(".post-status .post-content_item:has(.summary-heading h5:containsOwn(Status)) .summary-content")?.text()?.lowercase()) {
             "ongoing" -> SManga.Status.ONGOING

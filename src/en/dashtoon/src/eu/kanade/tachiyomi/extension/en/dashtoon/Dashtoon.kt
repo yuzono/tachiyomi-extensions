@@ -21,8 +21,6 @@ import keiyoushi.utils.booleanOrNull
 import keiyoushi.utils.extractNextJs
 import keiyoushi.utils.getPreferences
 import keiyoushi.utils.parseAs
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonObject
@@ -85,17 +83,19 @@ abstract class Dashtoon :
         chapters: List<SChapter>,
         fetchDetails: Boolean,
         fetchChapters: Boolean,
-    ): SMangaUpdate = coroutineScope {
-        val details = if (fetchDetails) async { fetchDetails(manga.url) } else null
-        val episodes = if (fetchChapters) async { fetchEpisodes(manga.url.substringAfterLast('_').substringAfterLast('/')) } else null
-        SMangaUpdate(
-            details?.await()?.apply {
-                url = manga.url
-                thumbnailUrl = manga.thumbnailUrl ?: thumbnailUrl
-            } ?: manga,
-            episodes?.await() ?: chapters,
-        )
-    }
+    ): SMangaUpdate = SMangaUpdate(
+        manga = {
+            if (fetchDetails) {
+                fetchDetails(manga.url).apply {
+                    url = manga.url
+                    thumbnailUrl = manga.thumbnailUrl ?: thumbnailUrl
+                }
+            } else {
+                manga
+            }
+        },
+        chapters = { if (fetchChapters) fetchEpisodes(manga.url.substringAfterLast('_').substringAfterLast('/')) else chapters },
+    )
 
     private suspend fun fetchDetails(path: String): SManga {
         val document = client.get(baseUrl + path, Fetch.DOCUMENT).asJsoup()
@@ -105,13 +105,11 @@ abstract class Dashtoon :
             title = show.name
             author = show.creator?.takeIf { it.isNotBlank() }
             description = MarkdownDescription.Builder().description(show.description).build()
-            genre = listOfNotNull(show.genre, show.trope)
+            genres = listOfNotNull(show.genre, show.trope)
                 .flatMap { it.split(',') }
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
                 .distinct()
-                .joinToString()
-                .ifEmpty { null }
             thumbnailUrl = show.metadata.firstOrNull { it.type == "BANNER_THUMBNAIL_V2" }?.value
             initialized = true
         }

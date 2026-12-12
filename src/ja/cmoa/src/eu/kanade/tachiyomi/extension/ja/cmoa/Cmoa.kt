@@ -107,56 +107,58 @@ abstract class Cmoa :
         chapters: List<SChapter>,
         fetchDetails: Boolean,
         fetchChapters: Boolean,
-    ): SMangaUpdate = coroutineScope {
+    ): SMangaUpdate {
         val document = client.get("$baseUrl/title/${manga.url}?page=1&order=down", Fetch.DOCUMENT).asJsoup()
         val mangaTitle = document.selectFirst("section.brCramb a[href^=/title/]")!!.text()
         val details = SManga.create().apply {
             title = mangaTitle
             author = document.select("div.title_details_author_name a").joinToString { it.text() }
             description = document.selectFirst("div#comic_description > p")?.textOrNull()
-            genre = buildList {
+            genres = buildList {
                 document.selectFirst("a.comic_mark_thum")?.textOrNull()?.let { add(it) }
                 document.select("div.category_line_f_r_l.genre_detail a").mapTo(this) { it.text() }
-            }.joinToString()
+            }
             val completed = document.selectFirst("div.volume")?.textOrNull()?.contains("完結")
             status = if (completed == true) SManga.Status.COMPLETED else SManga.Status.ONGOING
             thumbnailUrl = document.selectFirst("div.thumBox img")?.absUrl("src")
         }
 
-        if (!fetchChapters) return@coroutineScope SMangaUpdate(details, chapters)
+        return SMangaUpdate(
+            manga = details,
+            chapters = chapters@{
+                if (!fetchChapters) return@chapters chapters
 
-        val hideLocked = preferences.getBoolean(HIDE_LOCKED_PREF_KEY, false)
-        val lastPage = document.select("div.pagination li a").mapNotNull { it.text().toIntOrNull() }.maxOrNull() ?: 1
-        val otherPages = (2..lastPage).map { page ->
-            async { client.get("$baseUrl/title/${manga.url}?page=$page&order=down", Fetch.DOCUMENT).asJsoup() }
-        }
+                val hideLocked = preferences.getBoolean(HIDE_LOCKED_PREF_KEY, false)
+                val lastPage = document.select("div.pagination li a").mapNotNull { it.text().toIntOrNull() }.maxOrNull() ?: 1
+                val otherPages = coroutineScope {
+                    (2..lastPage).map { page ->
+                        async { client.get("$baseUrl/title/${manga.url}?page=$page&order=down", Fetch.DOCUMENT).asJsoup() }
+                    }.awaitAll()
+                }
 
-        val seriesTitle = mangaTitle.replace('\u3000', ' ')
-        val chapterList = (listOf(document) + otherPages.awaitAll()).flatMap {
-            it.select("ul.title_vol_vox_vols li").mapNotNull { element ->
-                SChapter.create().apply {
-                    url = element.selectFirst("div.thum_box img")!!.absUrl("src").substringAfterLast("/").substringBefore(".")
+                val seriesTitle = mangaTitle.replace('\u3000', ' ')
+                (listOf(document) + otherPages).flatMap {
+                    it.select("ul.title_vol_vox_vols li").mapNotNull { element ->
+                        SChapter.create().apply {
+                            url = element.selectFirst("div.thum_box img")!!.absUrl("src").substringAfterLast("/").substringBefore(".")
 
-                    val volumeTitle = element.selectFirst("h3.title_details_title_name_h2 a")!!.ownText().replace('\u3000', ' ')
-                    val rawName = volumeTitle.removePrefix(seriesTitle).trim(' ', ':', '：').ifEmpty { volumeTitle }
+                            val volumeTitle = element.selectFirst("h3.title_details_title_name_h2 a")!!.ownText().replace('\u3000', ' ')
+                            val rawName = volumeTitle.removePrefix(seriesTitle).trim(' ', ':', '：').ifEmpty { volumeTitle }
 
-                    val isFree = element.selectFirst("div.GA_free.free, div.title_vol_btn_box_w a[href*=browserviewer]") != null
-                    val hasPreview = element.selectFirst("div.GA_free") != null
+                            val isFree = element.selectFirst("div.GA_free.free, div.title_vol_btn_box_w a[href*=browserviewer]") != null
+                            val hasPreview = element.selectFirst("div.GA_free") != null
 
-                    if (hideLocked && !isFree) return@mapNotNull null
+                            if (hideLocked && !isFree) return@mapNotNull null
 
-                    name = when {
-                        isFree -> rawName
-                        hasPreview -> "🔒 (Preview) $rawName"
-                        else -> "🔒 $rawName"
+                            name = when {
+                                isFree -> rawName
+                                hasPreview -> "🔒 (Preview) $rawName"
+                                else -> "🔒 $rawName"
+                            }
+                        }
                     }
                 }
-            }
-        }
-
-        SMangaUpdate(
-            details,
-            chapterList,
+            },
         )
     }
 

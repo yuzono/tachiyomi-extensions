@@ -17,8 +17,6 @@ import keiyoushi.utils.asJsoup
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.toJsonElement
 import keiyoushi.utils.tryParseDate
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.JsonElement
 import okhttp3.FormBody
 import okhttp3.HttpUrl
@@ -54,7 +52,7 @@ abstract class HattoriManga : KeiSource() {
             SManga.create().apply {
                 title = it.selectFirst("h5")!!.text()
                 thumbnailUrl = it.selectFirst(".img-con")?.absUrl("data-setbg")
-                genre = it.select(".product-card-con ul li").joinToString { it.text() }
+                genres = it.select(".product-card-con ul li").map { it.text() }
                 val script = it.attr("onclick")
                 setUrlWithoutDomain(REGEX_MANGA_URL.find(script)!!.groups[1]!!.value)
             }
@@ -107,12 +105,10 @@ abstract class HattoriManga : KeiSource() {
         chapters: List<SChapter>,
         fetchDetails: Boolean,
         fetchChapters: Boolean,
-    ) = coroutineScope {
-        SMangaUpdate(
-            async { if (fetchDetails) getDetails(manga) else manga }.await(),
-            async { if (fetchChapters) getChapterList(manga) else chapters }.await(),
-        )
-    }
+    ): SMangaUpdate = SMangaUpdate(
+        manga = { if (fetchDetails) getDetails(manga) else manga },
+        chapters = { if (fetchChapters) getChapterList(manga) else chapters },
+    )
 
     private suspend fun getDetails(manga: SManga) = SManga.create().apply {
         val doc = client.get(getMangaUrl(manga), Fetch.DOCUMENT).asJsoup()
@@ -131,11 +127,10 @@ abstract class HattoriManga : KeiSource() {
                 }
             }
 
-            genre = selectFirst(".anime-details-widget li:has(span:contains(Etiketler))")
+            genres = selectFirst(".anime-details-widget li:has(span:contains(Etiketler))")
                 ?.ownText()
                 ?.split(",")
-                ?.map { it.trim() }
-                ?.joinToString()
+                ?.map { it.trim() }.orEmpty()
             setUrlWithoutDomain(location())
         }
     }

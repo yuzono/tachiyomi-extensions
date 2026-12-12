@@ -20,8 +20,6 @@ import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.getString
 import keiyoushi.utils.getStringOrNull
 import keiyoushi.utils.parseAs
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -108,24 +106,14 @@ abstract class Toonz : KeiSource() {
         fetchChapters: Boolean,
     ): SMangaUpdate {
         val comicId = manga.memo.getStringOrNull("comicId")
-        if (comicId != null) {
-            val (updatedManga, updatedChapters) = coroutineScope {
-                val mangaDeferred = async { if (fetchDetails) fetchMangaDetails(manga) else manga }
-                val chaptersDeferred = async { if (fetchChapters) fetchChapters(manga, comicId) else chapters }
-                mangaDeferred.await() to chaptersDeferred.await()
-            }
-            return SMangaUpdate(updatedManga, updatedChapters)
-        }
+        val resolved = if (comicId == null) fetchMangaDetails(manga) else null
 
-        val updatedManga = fetchMangaDetails(manga)
-        val resolvedComicId = updatedManga.memo.getString("comicId")
-        val updatedChapters = if (fetchChapters) {
-            fetchChapters(manga, resolvedComicId)
-        } else {
-            chapters
-        }
-
-        return SMangaUpdate(updatedManga, updatedChapters)
+        return SMangaUpdate(
+            manga = { resolved ?: if (fetchDetails) fetchMangaDetails(manga) else manga },
+            chapters = {
+                if (fetchChapters) fetchChapters(manga, comicId ?: resolved!!.memo.getString("comicId")) else chapters
+            },
+        )
     }
 
     private suspend fun fetchMangaDetails(manga: SManga): SManga {
@@ -144,7 +132,7 @@ abstract class Toonz : KeiSource() {
                 ?: document.selectFirst("meta[name=description]")?.attr("content")?.trim()
             author = document.select("a[href^=/author/]").joinToString { it.text() }.takeIf { it.isNotBlank() }
             artist = author
-            genre = document.select("a[href^=/genre/]").joinToString { it.text() }.takeIf { it.isNotBlank() }
+            genres = document.select("a[href^=/genre/]").map { it.text() }
             status = parseStatus(
                 document.selectFirst("dt:contains(Status) + dd")?.text()
                     ?: document.selectFirst("span[data-slot=badge]:has(> svg.lucide-clock)")?.text(),

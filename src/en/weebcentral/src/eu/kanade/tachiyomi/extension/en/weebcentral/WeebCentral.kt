@@ -18,8 +18,6 @@ import keiyoushi.source.model.SManga
 import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.asJsoup
 import keiyoushi.utils.getPreferencesLazy
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.JsonElement
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -105,15 +103,10 @@ abstract class WeebCentral :
         chapters: List<SChapter>,
         fetchDetails: Boolean,
         fetchChapters: Boolean,
-    ): SMangaUpdate {
-        val (manga, chapters) = coroutineScope {
-            val mangaD = async { if (fetchDetails) getMangaDetails(manga) else manga }
-            val chaptersD = async { if (fetchChapters) getChapterList(manga) else chapters }
-            mangaD.await() to chaptersD.await()
-        }
-
-        return SMangaUpdate(manga, chapters)
-    }
+    ): SMangaUpdate = SMangaUpdate(
+        manga = { if (fetchDetails) getMangaDetails(manga) else manga },
+        chapters = { if (fetchChapters) getChapterList(manga) else chapters },
+    )
 
     private suspend fun getMangaDetails(manga: SManga): SManga {
         val document = client.get(baseUrl + manga.url, Fetch.DOCUMENT).asJsoup()
@@ -122,7 +115,7 @@ abstract class WeebCentral :
             with(document.select("section[x-data] > section")[0]) {
                 thumbnailUrl = sourceImg()
                 author = select("ul > li:has(strong:contains(Author)) > span > a").joinToString { it.text() }
-                genre = select("ul > li:has(strong:contains(Tag),strong:contains(Type)) a").joinToString { it.text() }
+                genres = select("ul > li:has(strong:contains(Tag),strong:contains(Type)) a").map { it.text() }
                 status = selectFirst("ul > li:has(strong:contains(Status)) > a").parseStatus()
             }
 
@@ -223,7 +216,7 @@ abstract class WeebCentral :
                 if (useIndexing) chapterNumber = (chapters.size - index).toFloat()
 
                 val isOfficial = element.select("img").any { it.attr("src").lowercase().contains("official") }
-                scanlator = if (isOfficial) "Official" else "Unknown"
+                scanlators = listOf(if (isOfficial) "Official" else "Unknown")
             }
         }
     }

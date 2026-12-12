@@ -128,32 +128,43 @@ abstract class NekoHentai : KeiSource() {
     ): SMangaUpdate {
         val mangaUrl = getMangaUrl(manga)
         val document = client.get(mangaUrl, Fetch.DOCUMENT).asJsoup()
-        val details = mangaDetails(manga, document)
         // One-shots have their reader on the details page instead of a chapter list
-        if (document.selectFirst("#manga-content") != null) {
-            details.status = SManga.Status.COMPLETED
-            details.updateStrategy = UpdateStrategy.ONLY_FETCH_ONCE
-            val chapter = SChapter.create().apply {
-                url = manga.url
-                name = document.selectFirst("div.heading:has(i.fa-star) h2")!!.text()
-                dateUpload = parseRelativeDate(document.selectFirst(".sr-post-header")?.text()?.substringAfter("อัพเดทเมื่อ ")?.substringBefore(" /"))
-            }
-            return SMangaUpdate(details, listOf(chapter))
-        }
-        if (!fetchChapters) return SMangaUpdate(details, chapters)
-
-        val lastPage = document.select("select.form-control option")
-            .maxOfOrNull { it.absUrl("value").toHttpUrl().queryParameter("page")!!.toInt() } ?: 1
-        val otherPages = coroutineScope {
-            (2..lastPage).map { page ->
-                async {
-                    val url = mangaUrl.toHttpUrl().newBuilder().addQueryParameter("page", page.toString()).build()
-                    client.get(url, Fetch.DOCUMENT.from(mangaUrl)).asJsoup()
+        val isOneShot = document.selectFirst("#manga-content") != null
+        return SMangaUpdate(
+            manga = {
+                mangaDetails(manga, document).apply {
+                    if (isOneShot) {
+                        status = SManga.Status.COMPLETED
+                        updateStrategy = UpdateStrategy.ONLY_FETCH_ONCE
+                    }
                 }
-            }.awaitAll()
-        }
-        val chapterList = (listOf(document) + otherPages).flatMap { it.select("div.ep-row") }.map(::chapterFromRow)
-        return SMangaUpdate(details, chapterList.reversed())
+            },
+            chapters = {
+                if (isOneShot) {
+                    listOf(
+                        SChapter.create().apply {
+                            url = manga.url
+                            name = document.selectFirst("div.heading:has(i.fa-star) h2")!!.text()
+                            dateUpload = parseRelativeDate(document.selectFirst(".sr-post-header")?.text()?.substringAfter("อัพเดทเมื่อ ")?.substringBefore(" /"))
+                        },
+                    )
+                } else if (fetchChapters) {
+                    val lastPage = document.select("select.form-control option")
+                        .maxOfOrNull { it.absUrl("value").toHttpUrl().queryParameter("page")!!.toInt() } ?: 1
+                    val otherPages = coroutineScope {
+                        (2..lastPage).map { page ->
+                            async {
+                                val url = mangaUrl.toHttpUrl().newBuilder().addQueryParameter("page", page.toString()).build()
+                                client.get(url, Fetch.DOCUMENT.from(mangaUrl)).asJsoup()
+                            }
+                        }.awaitAll()
+                    }
+                    (listOf(document) + otherPages).flatMap { it.select("div.ep-row") }.map(::chapterFromRow).reversed()
+                } else {
+                    chapters
+                }
+            },
+        )
     }
 
     private fun mangaDetails(manga: SManga, document: Document) = manga.apply {
@@ -164,7 +175,7 @@ abstract class NekoHentai : KeiSource() {
         }.toMap()
         artist = info["ศิลปิน"]?.map { it.text() }?.filterNot { it in PLACEHOLDER_ARTISTS }?.joinToString()?.ifEmpty { null }
         author = artist
-        genre = (info["หมวดหมู่"].orEmpty() + info["ประเภท"].orEmpty()).map { it.text() }.distinct().joinToString().ifEmpty { null }
+        genres = (info["หมวดหมู่"].orEmpty() + info["ประเภท"].orEmpty()).map { it.text() }.distinct()
         description = MarkdownDescription.Builder()
             .field("เผยแพร่ครั้งแรกปี", info["เผยแพร่ครั้งแรกปี"]?.text()?.takeUnless { it == "0" })
             .build()

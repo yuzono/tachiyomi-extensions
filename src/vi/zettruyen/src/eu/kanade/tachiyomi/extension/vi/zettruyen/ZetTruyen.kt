@@ -113,47 +113,45 @@ abstract class ZetTruyen : KeiSource() {
         chapters: List<SChapter>,
         fetchDetails: Boolean,
         fetchChapters: Boolean,
-    ): SMangaUpdate = coroutineScope {
+    ): SMangaUpdate {
         val slug = manga.url.substringAfterLast("/")
 
-        val detailsDeferred = if (fetchDetails) {
-            async {
-                client.get(getMangaUrl(manga), Fetch.DOCUMENT).use { response ->
-                    parseMangaDetails(response.asJsoup())
-                }
-            }
-        } else {
-            null
-        }
-
-        val chaptersDeferred = if (fetchChapters) {
-            async {
-                val firstPageResponse = fetchChapterPage(slug, 1)
-                val firstPageData = firstPageResponse.data ?: return@async emptyList()
-
-                if (firstPageData.lastPage <= 1) {
-                    return@async parseChapterList(firstPageData, slug)
-                }
-
-                val allChapters = parseChapterList(firstPageData, slug).toMutableList()
-
-                val remainingChapters = (2..firstPageData.lastPage).map { page ->
-                    async {
-                        val response = fetchChapterPage(slug, page)
-                        response.data?.let { parseChapterList(it, slug) } ?: emptyList()
+        return SMangaUpdate(
+            manga = {
+                if (fetchDetails) {
+                    client.get(getMangaUrl(manga), Fetch.DOCUMENT).use { response ->
+                        parseMangaDetails(response.asJsoup())
                     }
-                }.awaitAll().flatten()
+                } else {
+                    manga
+                }
+            },
+            chapters = {
+                if (fetchChapters) {
+                    coroutineScope {
+                        val firstPageResponse = fetchChapterPage(slug, 1)
+                        val firstPageData = firstPageResponse.data ?: return@coroutineScope emptyList()
 
-                allChapters.addAll(remainingChapters)
-                allChapters
-            }
-        } else {
-            null
-        }
+                        if (firstPageData.lastPage <= 1) {
+                            return@coroutineScope parseChapterList(firstPageData, slug)
+                        }
 
-        SMangaUpdate(
-            manga = detailsDeferred?.await() ?: manga,
-            chapters = chaptersDeferred?.await() ?: chapters,
+                        val allChapters = parseChapterList(firstPageData, slug).toMutableList()
+
+                        val remainingChapters = (2..firstPageData.lastPage).map { page ->
+                            async {
+                                val response = fetchChapterPage(slug, page)
+                                response.data?.let { parseChapterList(it, slug) } ?: emptyList()
+                            }
+                        }.awaitAll().flatten()
+
+                        allChapters.addAll(remainingChapters)
+                        allChapters
+                    }
+                } else {
+                    chapters
+                }
+            },
         )
     }
 
@@ -162,7 +160,7 @@ abstract class ZetTruyen : KeiSource() {
         thumbnailUrl = document.selectFirst("img[src*=/thumb/]")?.absUrl("src")
         author = document.getInfoValue("Tác giả")
         status = parseStatus(document.getInfoValue("Trạng thái"))
-        genre = document.getGenres()
+        genres = document.getGenres()
         description = document.selectFirst("p.comic-content")?.wholeText()?.trim()
     }
 
@@ -172,13 +170,14 @@ abstract class ZetTruyen : KeiSource() {
         return element.nextElementSibling()?.text()
     }
 
-    private fun Document.getGenres(): String? {
+    private fun Document.getGenres(): List<String> {
         val genreLabel = select("div, span").firstOrNull {
             it.ownText() == "Thể loại" && it.closest("header") == null
-        } ?: return null
+        } ?: return emptyList()
         return genreLabel.nextElementSibling()
             ?.select("a")
-            ?.joinToString { it.text() }
+            ?.eachText()
+            .orEmpty()
     }
 
     private fun parseStatus(status: String?): SManga.Status = when {

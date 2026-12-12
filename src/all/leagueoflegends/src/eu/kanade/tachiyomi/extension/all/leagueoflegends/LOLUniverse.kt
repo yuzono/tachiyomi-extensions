@@ -36,7 +36,7 @@ abstract class LOLUniverse : KeiSource() {
                 url = it.toString()
                 description = it.description!!.clean()
                 thumbnailUrl = it.background.toString()
-                genre = it.subtitle ?: it.champions?.joinToString()
+                genres = it.subtitle?.let { subtitle -> listOf(subtitle) } ?: it.champions?.map { champion -> champion.toString() }.orEmpty()
             }
         }.run { MangasPage(this, false) }
 
@@ -49,34 +49,37 @@ abstract class LOLUniverse : KeiSource() {
         chapters: List<SChapter>,
         fetchDetails: Boolean,
         fetchChapters: Boolean,
-    ): SMangaUpdate {
-        if (!fetchChapters) return SMangaUpdate(manga, chapters)
-
-        if ('/' !in manga.url) {
-            val issues = client.get("$MEEPS_URL/$siteLang/comics/${manga.url}/index.json", Fetch.XHR).parseAs<LOLIssues>()
-            val updatedChapters = coroutineScope {
-                issues.map {
-                    async {
-                        SChapter.create().apply {
-                            name = it.title!!
-                            url = it.toString()
-                            chapterNumber = it.index ?: -1f
-                            dateUpload = fetchDate()
+    ): SMangaUpdate = SMangaUpdate(
+        manga = manga,
+        chapters = {
+            if (!fetchChapters) {
+                chapters
+            } else if ('/' !in manga.url) {
+                val issues = client.get("$MEEPS_URL/$siteLang/comics/${manga.url}/index.json", Fetch.XHR).parseAs<LOLIssues>()
+                coroutineScope {
+                    issues.map {
+                        async {
+                            SChapter.create().apply {
+                                name = it.title!!
+                                url = it.toString()
+                                chapterNumber = it.index ?: -1f
+                                dateUpload = fetchDate()
+                            }
                         }
-                    }
-                }.awaitAll()
+                    }.awaitAll()
+                }
+            } else {
+                listOf(
+                    SChapter.create().apply {
+                        url = manga.url
+                        name = "One Shot"
+                        chapterNumber = 0f
+                        dateUpload = fetchDate()
+                    },
+                )
             }
-            return SMangaUpdate(manga, updatedChapters)
-        }
-
-        val chapter = SChapter.create().apply {
-            url = manga.url
-            name = "One Shot"
-            chapterNumber = 0f
-            dateUpload = fetchDate()
-        }
-        return SMangaUpdate(manga, listOf(chapter))
-    }
+        },
+    )
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = fetchPages(chapter).mapIndexed { idx, img ->
         Page(idx, imageUrl = img.toString())
@@ -92,7 +95,7 @@ abstract class LOLUniverse : KeiSource() {
     private fun MangasPage.filter(query: String) = copy(
         mangas.filter {
             it.title.contains(query, true) ||
-                it.genre?.contains(query, true) ?: false
+                it.genres.any { genre -> genre.contains(query, true) }
         },
     )
 

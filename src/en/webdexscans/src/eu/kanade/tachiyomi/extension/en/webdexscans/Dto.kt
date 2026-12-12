@@ -62,7 +62,7 @@ class SeriesInfo(
             "cancelled" -> SManga.Status.CANCELLED
             else -> SManga.Status.UNKNOWN
         }
-        this.genre = this@SeriesInfo.genres?.joinToString { it.name }
+        this.genres = this@SeriesInfo.genres?.map { it.name }.orEmpty()
         this.memo = buildJsonObject {
             put("slug", slug)
         }
@@ -133,13 +133,5 @@ class GenreInfo(
 class PageInfo(
     @SerialName("image_url") val imageUrl: String,
 )
-
-fun SManga.updateSeriesSlug(slug: String) {
-    if (slug.isNotEmpty()) {
-        this.memo = buildJsonObject {
-            put("slug", slug)
-        }
-    }
-}
 
 fun String.toAbsoluteUrl(baseUrl: String) = if (this.startsWith("/")) baseUrl + this else this

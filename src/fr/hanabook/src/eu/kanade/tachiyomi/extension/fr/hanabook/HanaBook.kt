@@ -20,8 +20,6 @@ import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.toJsonElement
 import keiyoushi.utils.toJsonRequestBody
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.JsonElement
 import okhttp3.Cookie
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -154,7 +152,7 @@ abstract class HanaBook :
                 title = base
                 thumbnailUrl = coverUrl(ref)
                 author = e.auteur
-                genre = e.genres.joinToString()
+                genres = e.genres
                 setUrlWithoutDomain(mangaUrl(0, e.seo, ref))
             }
         }
@@ -182,7 +180,7 @@ abstract class HanaBook :
                         title = e.titreSerie
                         thumbnailUrl = coverUrl(e.ref)
                         author = e.auteur
-                        genre = e.genres.joinToString()
+                        genres = e.genres
                         setUrlWithoutDomain(mangaUrl(e.idSerie, e.seo, e.ref))
                     }
                 }
@@ -227,7 +225,7 @@ abstract class HanaBook :
             SManga.create().apply {
                 title = l.titreSerie
                 thumbnailUrl = coverUrl(l.coverRef)
-                genre = l.genres.joinToString { it.nom }
+                this.genres = l.genres.map { it.nom }
                 setUrlWithoutDomain(mangaUrl(l.idSerie, l.seo, ref))
             }
         }
@@ -265,8 +263,8 @@ abstract class HanaBook :
             .parseAs<ProduitResponse>(transform = ::stripXssi).ebook
             ?: if (fetchDetails) throw Exception("Ebook introuvable") else return SMangaUpdate(manga, emptyList())
 
-        return coroutineScope {
-            val details = async {
+        return SMangaUpdate(
+            manga = {
                 if (fetchDetails) {
                     val idSerie = ebook.idSerie.takeIf { it != 0 }
 
@@ -278,18 +276,17 @@ abstract class HanaBook :
                         thumbnailUrl = dossier?.cover?.jpg ?: dossier?.cover?.webp ?: coverUrl(ebook.ref)
                         author = ebook.auteur
                         description = buildDescription(ebook, dossier)
-                        genre = (listOfNotNull(dossier?.categoryLabel) + ebook.genres).distinct().joinToString()
+                        genres = (listOfNotNull(dossier?.categoryLabel) + ebook.genres).distinct()
                         status = SManga.Status.UNKNOWN
                     }
                 } else {
                     manga
                 }
-            }
-            val chapterList = async {
+            },
+            chapters = {
                 if (fetchChapters) getChapterList(ebook) else chapters
-            }
-            SMangaUpdate(details.await(), chapterList.await())
-        }
+            },
+        )
     }
 
     private suspend fun fetchDossier(idSerie: Int): Dossier? = client.get("$apiUrl/licence-dossier/?id_licence=$idSerie", Fetch.XHR)
