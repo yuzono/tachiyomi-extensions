@@ -22,6 +22,7 @@ or fix them directly by submitting a Pull Request.
     - [Loading a subset of Gradle modules](#loading-a-subset-of-gradle-modules)
       - [Extension file structure](#extension-file-structure)
       - [build.gradle.kts](#buildgradlekts)
+    - [Versioning](#versioning)
     - [Source declaration](#source-declaration)
       - [Annotate your source class](#annotate-your-source-class)
       - [Declare sources in build.gradle.kts](#declare-sources-in-buildgradlekts)
@@ -47,7 +48,7 @@ or fix them directly by submitting a Pull Request.
         - [Filter helpers - `firstInstance` / `firstInstanceOrNull`](#filter-helpers---firstinstance--firstinstanceornull)
         - [SharedPreferences - `getPreferences` / `getPreferencesLazy`](#sharedpreferences---getpreferences--getpreferenceslazy)
         - [Next.js data extraction - `extractNextJs` / `extractNextJsRsc`](#nextjs-data-extraction---extractnextjs--extractnextjsrsc)
-        - [Extracting URLs - `setUrlWithoutDomain` + `absUrl`](#extracting-urls---seturlwithoutdomain--absurl)
+        - [Extracting URLs - `getUrlWithoutDomain` + `absUrl`](#extracting-urls---geturlwithoutdomain--absurl)
         - [GraphQL Requests - `graphQLBody` / `parseGraphQLAs`](#graphql-requests---graphqlbody--parsegraphqlas)
         - [GraphQL GET requests - `graphQLGet`](#graphql-get-requests---graphqlget)
         - [JsonElement accessor helpers](#jsonelement-accessor-helpers)
@@ -344,7 +345,7 @@ plugins {
 
 keiyoushi {
     name = "Example" // Replace with your actual source name
-    versionCode = 1
+    versionCode = 0
     contentWarning = ContentWarning.NSFW // Options: ContentWarning.SAFE, ContentWarning.MIXED, ContentWarning.NSFW
 
     source {
@@ -360,7 +361,7 @@ At least one `source {}` block is required for every extension.
 | Field            | Description                                                                                                                                                                                                                               |
 |------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `name`           | The name of the extension. Should be romanized if site name is not in English.                                                                                                                                                            |
-| `versionCode`    | The extension version code. This must be a positive integer and incremented with any change to the code. Do not bump for changes that do not affect users, such as changing a private function to a public function.                      |
+| `versionCode`    | The extension version code. New extensions start at `0`. A PR that changes an extension must leave its final version code at the one on `main` + 1, however many commits the PR has; see [Versioning](#versioning).                       |
 | `contentWarning` | Content safety classification. Must be set explicitly to one of `ContentWarning.SAFE`, `ContentWarning.MIXED`, or `ContentWarning.NSFW`.                                                                                                  |
 | `theme`          | Name of a multi-source theme from `lib-multisrc/` to inherit from (e.g. `"madara"`). When set, the extension's version code is `theme.baseVersionCode + versionCode`.                                                                     |
 | `pkgName`        | Overrides the application ID suffix (defaults to `<lang>.<source dir>` derived from the module path). Only needed when moving a module to a different directory - see [Moving a source to a different directory](#moving-a-source-to-a-different-directory). |
@@ -368,7 +369,19 @@ At least one `source {}` block is required for every extension.
 | `deeplink {}`    | Declares a URL deeplink intent filter. See [URL intent filter](#url-intent-filter).                                                                                                                                                       |
 
 The extension's version name is generated automatically by concatenating the extension library version (`1.6`) and the calculated version code.
-With the example used above, the version would be `1.6.1`.
+With the example used above, the version would be `1.6.0`.
+
+### Versioning
+
+Every PR that changes an extension in a way users notice must leave that extension's final version code at
+exactly the one on `main` + 1. Check the final version code, not the field you edited:
+
+- A new extension starts at `versionCode = 0`.
+- Several commits in one PR still add up to a single increment.
+- The final version code of a themed extension is `theme.baseVersionCode + versionCode`. If the PR also increments
+  the theme's `baseVersionCode`, that already makes every extension using it `main` + 1, so leave their own
+  `versionCode` as is.
+- Changes that do not affect users, such as making a private function public, need no increment.
 
 ### Source declaration
 
@@ -398,7 +411,7 @@ Add one or more `source {}` blocks inside `keiyoushi {}`:
 ```kotlin
 keiyoushi {
     name = "My Source"
-    versionCode = 1
+    versionCode = 0
     contentWarning = ContentWarning.SAFE
 
     source {
@@ -493,7 +506,7 @@ To expose multiple sources (previously done with `SourceFactory`), add multiple 
 ```kotlin
 keiyoushi {
     name = "Example"
-    versionCode = 1
+    versionCode = 0
     contentWarning = ContentWarning.SAFE
 
     source {
@@ -837,6 +850,7 @@ browser's DevTools Network tab:
 | Fetch/XHR       | `Fetch.XHR`      | JSON APIs, ajax, GraphQL                                       |
 | JS              | `Fetch.SCRIPT`   | reading a script, e.g. for an API key                          |
 | Img             | `Fetch.IMAGE`    | images                                                         |
+| Media           | `Fetch.MEDIA`    | audio, e.g. a page's background music                          |
 | -               | `Fetch.NONE`     | only when the request has to go out as built                   |
 
 ```kotlin
@@ -1021,15 +1035,17 @@ request header. You can call `response.extractNextJs<T>()` directly on the `Resp
 the utility automatically inspects the `Content-Type` header and safely routes to `extractNextJsRsc`
 for you without needing to manually extract the response body string.
 
-##### Extracting URLs - `setUrlWithoutDomain` + `absUrl`
+##### Extracting URLs - `getUrlWithoutDomain` + `absUrl`
 
-When extracting URLs from HTML, prefer `element.absUrl("href")` or `element.attr("abs:href")` over manually concatenating `baseUrl` + `path`. Combined with `setUrlWithoutDomain()`, this safely handles both absolute and relative links.
+`setUrlWithoutDomain()` is deprecated. New sources should store the id or slug in `url` and keep any other data they need in `memo` (see [Misc notes](#misc-notes)). Use `getUrlWithoutDomain()` only to keep existing `setUrlWithoutDomain()` usage working.
+
+When extracting URLs from HTML, prefer `element.absUrl("href")` or `element.attr("abs:href")` over manually concatenating `baseUrl` + `path`. Combined with `getUrlWithoutDomain()`, this safely handles both absolute and relative links.
 
 ```kotlin
-// Risky - setUrlWithoutDomain cannot resolve all relative URLs:
-setUrlWithoutDomain(element.attr("href"))
+// Risky - getUrlWithoutDomain cannot resolve all relative URLs:
+url = getUrlWithoutDomain(element.attr("href"))
 // Safe:
-setUrlWithoutDomain(element.absUrl("href"))
+url = getUrlWithoutDomain(element.absUrl("href"))
 ```
 
 ##### GraphQL Requests - `graphQLBody` / `parseGraphQLAs`
@@ -1453,6 +1469,7 @@ Optional overrides (each has a working default; override only when your source n
 | `fun getHomeUrl(): String`                                            | Returns `baseUrl`.                                              | The browse screen's "Open in WebView" action should land somewhere other than `baseUrl` (e.g. the source's real site differs from the API host used as `baseUrl`).                                      |
 | `suspend fun getImageUrl(page: Page): String`                         | Not called unless a `Page.imageUrl` is empty.                   | A page's image URL can't be determined upfront in `getPageList` and must be resolved lazily once the chapter is opened - see [Chapter Pages](#chapter-pages). Make your request with `client` and return the URL directly. |
 | `fun getImageRequest(page: Page): Request`                            | A GET of `page.imageUrl` with `headers`.                        | The image needs other headers or a different URL. A GET without a `Fetch` is sent with `imageFetch`. See [Browser headers](#browser-headers). |
+| `suspend fun getMusicRequest(page: Page): Request`                    | A GET of `page.musicKey` with `headers`.                        | `musicKey` isn't a URL, or the music needs another request first, such as a short-lived signed URL. A GET without a `Fetch` is sent with `Fetch.MEDIA`. |
 | `val imageFetch: Fetch`                                               | `Fetch.IMAGE`.                                                  | The site's page images or covers must go out as built, without browser image headers: `Fetch.NONE`.                                                                                     |
 | `fun getMangaUrl(manga: SManga): String`                              | Returns `baseUrl + manga.url`.                                  | That doesn't land on the manga's real page. Since `SManga.url` is recommended to hold just an ID/slug rather than a full relative path (see [Misc notes](#misc-notes)), the default concatenation often isn't a valid path by itself - override to build the real URL from the ID/slug (e.g. `"$baseUrl/manga/${manga.url}"`).      |
 | `fun getChapterUrl(chapter: SChapter): String`                        | Returns `baseUrl + chapter.url`.                                | Same reasoning as `getMangaUrl`, for chapters.                                                                                                                                                            |
@@ -1701,6 +1718,9 @@ open class UriPartFilter(displayName: String, private val vals: Array<Pair<Strin
   empty. When set, `Page.url` and `Page.imageUrl` must be absolute URLs. `Page.url` may be empty if `imageUrl` is already filled.
 - The list of `Page`s should be returned already sorted; the `index` field is ignored.
 - If you need to pass additional data to the image fetcher, pass it as a URL fragment on `Page.url` (e.g., `url + "#data"`). OkHttp does not send fragments to the server, so there is no need to strip it afterward. For manga- or chapter-level metadata, use `memo` instead (see below).
+- If the site plays background music, set `SChapter.hasMusic` and `Page.musicKey` on every page a track plays on (same
+  key on consecutive pages = one track). Use a stable key, such as the track's id, and override `getMusicRequest` when
+  it isn't a URL. Apps without tachiyomix 1.7 show ` ♫` after the chapter name instead.
 
 ### Misc notes
 
@@ -1733,8 +1753,8 @@ open class UriPartFilter(displayName: String, private val vals: Array<Pair<Strin
 - **Do not hardcode `User-Agent`:** Unless absolutely necessary (e.g., to bypass Cloudflare/protection), do not hardcode a specific `User-Agent`; for a site's mobile or desktop layout use `setMobileUserAgent()`/`setDesktopUserAgent()`. Calling `super.headersBuilder()` already provides the app's default User-Agent.
 - **Use `buildString { }`:** When building descriptions or dynamic strings, use Kotlin's `buildString { ... }` instead of manually instantiating a `StringBuilder()`.
 - **Media Types:** `application/json` is intrinsically UTF-8. Avoid using `application/json; charset=utf-8`. Prefer helper functions like `toJsonRequestBody()` instead of manually specifying media types (e.g., `"application/json".toMediaType()`).
-- **`setUrlWithoutDomain()` already URL-encodes spaces:** It replaces literal spaces with `%20` internally before parsing the URL, so you do not need to encode them yourself. Other invalid URI characters, however, make it silently fall back to the full original URL (domain included) instead of stripping it - double-check unusual scraped URLs so a malformed one doesn't silently defeat future domain migrations.
-- **Manga/chapter URLs:** Prefer storing just the ID or slug in `SManga.url` and `SChapter.url`. Storing the relative URL with `setUrlWithoutDomain()` is also acceptable. Avoid absolute URLs to make future domain migrations easier.
+- **`getUrlWithoutDomain()` already URL-encodes spaces:** It replaces literal spaces with `%20` internally before parsing the URL, so you do not need to encode them yourself. Other invalid URI characters, however, make it silently fall back to the full original URL (domain included) instead of stripping it - double-check unusual scraped URLs so a malformed one doesn't silently defeat future domain migrations.
+- **Manga/chapter URLs:** Store just the ID or slug in `SManga.url` and `SChapter.url`, and keep any other data you need in `memo`. Do not store full or relative URLs in new sources: `setUrlWithoutDomain()` is deprecated, and `getUrlWithoutDomain()` is only for existing usage.
 - **Separate custom headers:** When adding custom headers to a request (e.g., for AJAX endpoints), avoid building them inline within a `client.get`/`client.post` call. Instead, assign the modified headers to a separate variable or define them as a class-level property. This improves readability and allows for reuse across multiple requests.
 - **Configurable sources:** By implementing `ConfigurableSource`, you can add settings backed by `SharedPreferences`.
 - **Code organization:** For readability, group related methods together in your extension class (e.g., all popular manga methods, then all latest manga methods, then search methods, and so on). A logical ordering like Popular → Latest → Search → Details → Chapters → Pages → Filters → Utilities makes the class easier to navigate and maintain without needing explicit section header comments.
@@ -1964,7 +1984,7 @@ When no `host()` is specified in a theme `deeplink {}` block, the host is resolv
 
 | Field             | Description                                                                                                                                                                                                                                                              |
 |-------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `baseVersionCode` | The theme's base version code. This must be a positive integer and **incremented** whenever a change is made to the theme implementation that affects the extensions.                                                                                                    |
+| `baseVersionCode` | The theme's base version code. This must be a positive integer and **incremented** whenever a change is made to the theme implementation that affects the extensions. This increments the version of every extension using the theme.                                    |
 | `deeplink {}`     | Declares URL deeplink patterns inherited by all extensions using this theme. See [URL intent filter](#url-intent-filter).                                                                                                                                                |
 
 #### Theme main class
@@ -1996,7 +2016,7 @@ To use a theme in your extension, follow the regular extension creation steps an
 keiyoushi {
     name = "Example" // Replace with your actual source name
     theme = "example" // Replace with your actual theme name
-    versionCode = 1
+    versionCode = 0
     contentWarning = ContentWarning.NSFW
 
     source {
@@ -2020,6 +2040,8 @@ abstract class MySource : ExampleTheme() { // Replace 'ExampleTheme' with your t
 ```
 
 The final extension version code is automatically calculated during the build as `theme.baseVersionCode + versionCode`.
+
+Incrementing the theme's `baseVersionCode` therefore increments the version of every extension using it; see [Versioning](#versioning).
 
 Because themes are provided as libraries, your extension's main class inherits directly from the theme's base class.
 
@@ -2207,6 +2229,9 @@ Run lint directly on shared modules, such as
 `./gradlew :lib-multisrc:<theme>:lintRelease` or `./gradlew :lib:<name>:lintRelease`.
 Linting only an extension that depends on a shared module does not reliably report issues in the
 dependency itself. If you explicitly changed `core/`, run `./gradlew :core:lintRelease` as well.
+
+Lint only fails on errors, but it prints warnings too: fix the ones on lines you changed. The PR
+check shows them as annotations on the changed lines.
 
 ## Submitting the changes
 
