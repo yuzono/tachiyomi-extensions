@@ -10,11 +10,15 @@ class SManga(
     var url: String,
     var title: String,
     var thumbnailUrl: String? = null,
+    var banner: String? = null,
     var artist: String? = null,
     var author: String? = null,
     var status: Status = Status.UNKNOWN,
+    var contentRating: ContentRating? = null,
     var description: String? = null,
     var genres: List<String> = emptyList(),
+    var trackers: Trackers = Trackers(),
+    var readingMode: ReadingMode? = null,
     var updateStrategy: UpdateStrategy = UpdateStrategy.ALWAYS_UPDATE,
     var memo: JsonObject = JsonObject(emptyMap()),
     var initialized: Boolean = false,
@@ -34,6 +38,34 @@ class SManga(
         PUBLISHING_FINISHED,
         CANCELLED,
         ON_HIATUS,
+    }
+
+    /** The manga's id on each tracker, as the tracker's API uses it; `null` where the source doesn't know it. */
+    class Trackers(
+        val aniList: String? = null,
+        val bangumi: String? = null,
+        val comick: String? = null,
+        val hikka: String? = null,
+        val kitsu: String? = null,
+        val mangaBaka: String? = null,
+        val mangaUpdates: String? = null,
+        val myAnimeList: String? = null,
+        val shikimori: String? = null,
+        val animePlanet: String? = null,
+        val novelUpdates: String? = null,
+    )
+
+    enum class ContentRating {
+        Everyone,
+        Teen,
+        Mature,
+        Adults,
+    }
+
+    enum class ReadingMode {
+        RightToLeft,
+        LeftToRight,
+        LongStrip,
     }
 
     companion object {
