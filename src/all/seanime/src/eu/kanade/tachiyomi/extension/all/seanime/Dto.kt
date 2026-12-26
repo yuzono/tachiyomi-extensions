@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.extension.all.seanime
 import keiyoushi.source.model.SChapter
 import keiyoushi.source.model.SManga
 import keiyoushi.utils.MarkdownDescription
+import keiyoushi.utils.countryLanguage
 import keiyoushi.utils.tryParseDate
 import keiyoushi.utils.tryParseZonedDateTime
 import kotlinx.serialization.SerialName
@@ -150,25 +151,22 @@ class MediaDto(
             .info(
                 formatName,
                 countryOfOrigin?.let { COUNTRIES[it] },
-                startDate?.year?.toString(),
-                chapters?.let { "$it chapters" },
-                volumes?.let { "$it volumes" },
             )
             .description(description?.let { Jsoup.parseBodyFragment(it).body() })
             .build()
+        manga.extraInfo = listOf(
+            SManga.ExtraInfo("Year", startDate?.year?.toString()),
+            SManga.ExtraInfo("Chapters", chapters?.toString()),
+            SManga.ExtraInfo("Volumes", volumes?.toString()),
+        )
         manga.rating = SManga.Rating.of(meanScore?.div(10.0), max = 10)
-        manga.originalLanguage = when (countryOfOrigin) {
-            "JP" -> "ja"
-            "KR" -> "ko"
-            "CN" -> "zh"
-            "TW" -> "zh-Hant"
-            else -> null
-        }
+        manga.originalLanguage = countryLanguage(countryOfOrigin)
         manga.altTitles = titles.filter { it != manga.title }
         manga.externalLinks = listOf(
             SManga.ExternalLink("AniList", siteUrl),
             SManga.ExternalLink("MyAnimeList", idMal?.let { "https://myanimelist.net/manga/$it" }),
         )
+        manga.trackers = SManga.Trackers(aniList = id.toString().takeIf { siteUrl?.startsWith("https://anilist.co/") == true }, myAnimeList = idMal?.toString())
         manga.genres = (listOfNotNull(formatName) + genres.orEmpty())
         manga.status = when (status) {
             "RELEASING" -> SManga.Status.ONGOING
