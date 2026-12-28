@@ -1,18 +1,18 @@
 package eu.kanade.tachiyomi.extension.vi.seikowo
 
-import android.util.Base64
 import keiyoushi.utils.aesDecrypt
 import keiyoushi.utils.aesGcm
-import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
-import java.util.zip.GZIPInputStream
+import okio.Buffer
+import okio.GzipSource
+import okio.buffer
+import kotlin.io.encoding.Base64
 
 object ImageDecryptor {
     private const val ENCRYPTION_KEY = "super_secret_key_for_manga_app_1"
     private const val IV_SIZE = 12
 
     fun decryptPayload(base64Payload: String): String {
-        val combined = Base64.decode(base64Payload, Base64.DEFAULT)
+        val combined = Base64.Mime.withPadding(Base64.PaddingOption.PRESENT_OPTIONAL).decode(base64Payload)
         require(combined.size > IV_SIZE) { "Invalid payload: Missing IV" }
 
         val iv = combined.copyOfRange(0, IV_SIZE)
@@ -31,17 +31,5 @@ object ImageDecryptor {
         return normalized.encodeToByteArray()
     }
 
-    private fun decompressGzip(compressed: ByteArray): String {
-        GZIPInputStream(ByteArrayInputStream(compressed)).use { gzipInput ->
-            ByteArrayOutputStream().use { output ->
-                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                var read = gzipInput.read(buffer)
-                while (read >= 0) {
-                    output.write(buffer, 0, read)
-                    read = gzipInput.read(buffer)
-                }
-                return output.toByteArray().decodeToString()
-            }
-        }
-    }
+    private fun decompressGzip(compressed: ByteArray): String = GzipSource(Buffer().write(compressed)).buffer().use { it.readUtf8() }
 }
