@@ -2,87 +2,77 @@ package eu.kanade.tachiyomi.extension.en.batcave
 
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import keiyoushi.utils.firstInstance
-import keiyoushi.utils.firstInstanceOrNull
+
+interface PathFilter {
+    val segments: List<String>
+}
 
 class TriStateItem(val item: FilterItem) : Filter.TriState(item.name)
 
-open class TriStateGroup(name: String, items: List<FilterItem>) : Filter.Group<TriStateItem>(name, items.map(::TriStateItem)) {
-    val included get() = state.filter { it.isIncluded() }.map { it.item.id }
-    val excluded get() = state.filter { it.isExcluded() }.map { it.item.id }
+open class TriStateGroup(name: String, private val key: String, items: List<FilterItem>) :
+    Filter.Group<TriStateItem>(name, items.map(::TriStateItem)),
+    PathFilter {
+
+    override val segments get() = state.toSegments(key)
 }
 
-class PublisherFilter(publishers: List<FilterItem>) :
-    Filter.Group<TriStateGroup>(
-        "Popular publishers",
-        publishers
-            .groupBy { it.name.first().uppercaseChar().takeIf { letter -> letter in 'A'..'Z' }?.toString() ?: "0-9" }
-            .toSortedMap()
-            .map { (letter, items) -> TriStateGroup(letter, items.sortedBy { it.name }) },
-    ) {
-    val included get() = state.flatMap { it.included }
-    val excluded get() = state.flatMap { it.excluded }
-}
-
-class GenreFilter(genres: List<FilterItem>) : TriStateGroup("Genre", genres)
-
-class AgeRatingFilter(ageRatings: List<FilterItem>) : TriStateGroup("Age rating", ageRatings)
-
-class StatusFilter : Filter.Select<String>("Status", arrayOf("Any", "Ongoing", "Completed")) {
-    val selected get() = if (state == 0) emptyList() else listOf(values[state])
-}
-
-class YearText(name: String) : Filter.Text(name) {
-    val year get() = if (state.isEmpty()) null else state.toIntOrNull() ?: throw Exception("Year must be a number")
-}
-
-class YearFilter : Filter.Group<YearText>("Year of issue", listOf(YearText("From"), YearText("To"))) {
-    val from get() = state[0].year
-    val to get() = state[1].year
-}
-
-class WriterFilter : Filter.Text("Writer")
-
-class ArtistFilter : Filter.Text("Artist")
-
-class PublisherText : Filter.Text("Publisher")
-
-class SortFilter(state: Int = 0) : Filter.Select<String>("Sort", SORTS.map { it.first }.toTypedArray(), state) {
-    val selected get() = SORTS[state].second
-
-    companion object {
-        const val UPDATED = 2
-    }
-}
-
-private val SORTS = listOf(
-    "Popular" to "popular",
-    "Top rated" to "rating",
-    "Updated" to "edited",
-    "Newest" to "latest",
-    "Title" to "title",
+private fun List<TriStateItem>.toSegments(key: String) = listOfNotNull(
+    filter { it.isIncluded() }.ifEmpty { null }?.joinToString(",", "$key=") { it.item.id.toString() },
+    filter { it.isExcluded() }.ifEmpty { null }?.joinToString(",", "exc_$key=") { it.item.id.toString() },
 )
 
-fun FilterList.toCatalogRequest(page: Int, limit: Int): CatalogRequest {
-    val genres = firstInstanceOrNull<GenreFilter>()
-    val publishers = firstInstanceOrNull<PublisherFilter>()
-    val ageRatings = firstInstanceOrNull<AgeRatingFilter>()
-    val years = firstInstanceOrNull<YearFilter>()
-    return CatalogRequest(
-        page = page,
-        limit = limit,
-        sort = firstInstance<SortFilter>().selected,
-        genres = genres?.included.orEmpty(),
-        excludedGenres = genres?.excluded.orEmpty(),
-        publishers = publishers?.included.orEmpty(),
-        excludedPublishers = publishers?.excluded.orEmpty(),
-        ageRatings = ageRatings?.included.orEmpty(),
-        excludedAgeRatings = ageRatings?.excluded.orEmpty(),
-        statuses = firstInstanceOrNull<StatusFilter>()?.selected.orEmpty(),
-        yearFrom = years?.from,
-        yearTo = years?.to,
-        writer = firstInstanceOrNull<WriterFilter>()?.state?.ifEmpty { null },
-        artist = firstInstanceOrNull<ArtistFilter>()?.state?.ifEmpty { null },
-        publisher = firstInstanceOrNull<PublisherText>()?.state?.ifEmpty { null },
-    )
+class LetterGroup(letter: String, publishers: List<FilterItem>) : Filter.Group<TriStateItem>(letter, publishers.map(::TriStateItem))
+
+class PublisherFilter(publishers: List<FilterItem>) :
+    Filter.Group<LetterGroup>(
+        "Publisher",
+        publishers
+            .groupBy { it.name.first().uppercaseChar().takeIf { letter -> letter in 'A'..'Z' }?.toString() ?: "0-9" }
+            .map { (letter, items) -> LetterGroup(letter, items) },
+    ),
+    PathFilter {
+
+    override val segments get() = state.flatMap { it.state }.toSegments("p")
 }
+
+class GenreFilter(genres: List<FilterItem>) : TriStateGroup("Genre", "g", genres)
+
+class AgeRatingFilter(ageRatings: List<FilterItem>) : TriStateGroup("Age rating", "adult", ageRatings)
+
+open class TextFilter(name: String, private val key: String) :
+    Filter.Text(name),
+    PathFilter {
+
+    // The site refuses apostrophes; _ matches any character
+    override val segments get() = listOfNotNull(state.trim().ifEmpty { null }?.let { "$key=${it.replace('\'', '_')}" })
+}
+
+class WriterFilter : TextFilter("Writer", "w")
+
+class ArtistFilter : TextFilter("Artist", "a")
+
+class YearFilter :
+    Filter.Group<TextFilter>("Year of issue", listOf(TextFilter("From", "y[from]"), TextFilter("To", "y[to]"))),
+    PathFilter {
+
+    override val segments get() = state.flatMap { it.segments }
+}
+
+class SortFilter : Filter.Sort("Sort", SORTS.map { it.first }.toTypedArray(), Selection(RATING, false)) {
+    val selected get() = SORTS[state!!.index].second
+    val direction get() = if (state!!.ascending) "asc" else "desc"
+}
+
+fun FilterList.toPathSegments() = filterIsInstance<PathFilter>().flatMap { it.segments }
+
+// The default, also the order of Popular
+private const val RATING = 2
+
+private val SORTS = listOf(
+    "Date" to "date",
+    "Date of change" to "editdate",
+    "Rating" to "rating",
+    "Read" to "news_read",
+    "Comments" to "comm_num",
+    "Title" to "title",
+)
